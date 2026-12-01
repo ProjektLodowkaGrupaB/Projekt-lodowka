@@ -1,15 +1,41 @@
 const recipeRepository = require('../repositories/recipeRepository');
 const equipmentRepository = require('../repositories/equipmentRepository');
 const { describeRecipe, planConsumption } = require('./recipeLogic');
-const { UNITS, DIFFICULTIES, MIN_QTY, MAX_QTY, MAX_INT } = require('../constants');
+const { UNITS, DIFFICULTIES, CUISINES, MIN_QTY, MAX_QTY, MAX_INT } = require('../constants');
 const { httpError, orNotFound } = require('../utils/http');
 
 const NOT_FOUND = 'Nie znaleziono przepisu.';
 const MATCH_LIMIT = 25;
 
+const ALLOWED_CUISINES = CUISINES || [
+    'Włoska',
+    'Grecka',
+    'Meksykańska',
+    'Japońska',
+    'Chińska',
+    'Francuska',
+    'Hiszpańska',
+    'Polska'
+];
+
 const isPositiveInt = (value) => Number.isInteger(value) && value > 0 && value <= MAX_INT;
 const isTextList = (value) => Array.isArray(value)
     && value.every((item) => typeof item === 'string' && item.trim());
+
+const normalizeCuisine = (value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== 'string') throw httpError(400, 'Niepoprawna wartość pola kuchnia.');
+
+    const cleaned = value.trim().replace(/^kuchnia\s+/i, '');
+    if (!cleaned) return null;
+
+    const matched = ALLOWED_CUISINES.find((c) => c.toLowerCase() === cleaned.toLowerCase());
+    if (!matched) {
+        throw httpError(400, `Nieobsługiwana kuchnia. Dozwolone: ${ALLOWED_CUISINES.join(', ')}.`);
+    }
+
+    return matched;
+};
 
 const validate = (body) => {
     const {
@@ -23,6 +49,7 @@ const validate = (body) => {
         opis = null,
         diety = [],
         alergeny = [],
+        kuchnia = null,
         skladniki
     } = body || {};
 
@@ -46,6 +73,8 @@ const validate = (body) => {
     ) {
         throw httpError(400, 'Niepoprawne lub niekompletne dane przepisu.');
     }
+
+    const normalizedCuisine = normalizeCuisine(kuchnia);
 
     if ([...sprzet, ...sprzet_alternatywny].some((id) => !isPositiveInt(id))) {
         throw httpError(400, 'Niepoprawne identyfikatory sprzętu.');
@@ -75,8 +104,9 @@ const validate = (body) => {
         sprzet: [...new Set(sprzet)],
         sprzet_alternatywny: [...new Set(sprzet_alternatywny)],
         opis,
-        diety,
-        alergeny,
+        diety: diety.map((d) => d.trim()),
+        alergeny: alergeny.map((a) => a.trim()),
+        kuchnia: normalizedCuisine,
         skladniki: skladniki.map(({ skladnik_id, qty, unit_meas }) => ({
             skladnik_id,
             qty: Number(qty),
@@ -111,8 +141,8 @@ const describe = async (recipes) => {
 
 const getAll = async (filters) => describe(await recipeRepository.getAll(filters));
 
-const getMatching = async () => {
-    const recipes = await getAll();
+const getMatching = async (filters) => {
+    const recipes = await getAll(filters);
 
     return recipes
         .filter((recipe) => recipe.sprzet_gotowy && recipe.procent_brakow <= MATCH_LIMIT)

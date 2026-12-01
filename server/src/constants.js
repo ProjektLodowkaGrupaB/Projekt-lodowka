@@ -5,5 +5,14 @@ const EQUIPMENT_STATUSES = ['gotowy', 'w naprawie', 'niedostępny'];
 const MIN_QTY = 0.01;
 const MAX_QTY = 99999999.99;
 const MAX_INT = 2147483647;
-
-module.exports = { UNITS, DIFFICULTIES, EQUIPMENT_STATUSES, MIN_QTY, MAX_QTY, MAX_INT };
+const CUISINES = [
+    'Włoska',
+    'Grecka',
+    'Meksykańska',
+    'Japońska',
+    'Chińska',
+    'Francuska',
+    'Hiszpańska',
+    'Polska'
+];
+module.exports = { UNITS, DIFFICULTIES, EQUIPMENT_STATUSES, CUISINES, MIN_QTY, MAX_QTY, MAX_INT };

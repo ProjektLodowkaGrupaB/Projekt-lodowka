@@ -16,11 +16,21 @@ export const DIFFICULTIES = ['łatwy', 'średni', 'trudny'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 
 export const AVAILABLE_DIETS = [
-  'Bezmięsne (Wege)',
+  'Wegetariańskie',
   'Wegańskie',
   'Bez glutenu',
-  'Bez laktozy',
-  'Keto'
+  'Bez laktozy'
+];
+
+export const AVAILABLE_CUISINES = [
+  'Włoska',
+  'Grecka',
+  'Meksykańska',
+  'Japońska',
+  'Chińska',
+  'Francuska',
+  'Hiszpańska',
+  'Polska'
 ];
 
 export const AVAILABLE_ALLERGENS = ['Gluten', 'Laktoza', 'Orzechy', 'Jajka', 'Soja'];

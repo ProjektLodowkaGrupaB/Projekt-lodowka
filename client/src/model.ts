@@ -48,6 +48,7 @@ export type PrzepisApi = {
   ulubione: boolean;
   diety: string[];
   alergeny: string[];
+  kuchnia: string | null;
   sprzet: number[] | null;
   sprzet_alternatywny: number[] | null;
   sprzet_nazwy: string[];
@@ -113,6 +114,7 @@ export const toPrzepis = (przepis: PrzepisApi): Przepis => ({
   nazwa: przepis.nazwa ?? '(bez nazwy)',
   czas: przepis.czas ?? 0,
   porcja: przepis.porcja ?? 1,
+  kuchnia: przepis.kuchnia ?? null,
   ...splitRecipeText(przepis.opis)
 });
 

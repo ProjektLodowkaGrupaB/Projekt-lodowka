@@ -3,6 +3,7 @@ import { Check, FlaskConical, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { apiFetch, ApiError } from '../api';
 import {
   AVAILABLE_ALLERGENS,
+  AVAILABLE_CUISINES,
   AVAILABLE_DIETS,
   DIFFICULTIES,
   UNITS,
@@ -16,7 +17,8 @@ import { joinRecipeText, splitRecipeText, type Przepis, type Skladnik, type Sprz
 // ==========================================
 // Dane wysyłane do backendu (POST /api/przepisy, PUT /api/przepisy/:id – SCRUM-19/20):
 // {
-//   nazwa, czas, trudnosc, kalorycznosc, porcja, opis,
+//   nazwa, czas, trudnosc, kalorycznosc, porcja, opis, kuchnia,
+//   diety: string[], alergeny: string[],
 //   sprzet: number[], sprzet_alternatywny: number[],
 //   skladniki: [{ skladnik_id, qty, unit_meas }]
 // }
@@ -73,6 +75,19 @@ const toInt = (value: string) => {
 
 const toQty = (value: string) => Number(value.replace(',', '.'));
 
+const normalizeInitialCuisine = (value?: string | null) => {
+  const cleaned = (value ?? '').trim().replace(/^kuchnia\s+/i, '');
+  if (!cleaned) return '';
+  return AVAILABLE_CUISINES.find((c) => c.toLowerCase() === cleaned.toLowerCase()) ?? '';
+};
+
+const normalizeInitialDiets = (diets?: string[]) =>
+  Array.from(
+    new Set(
+      (diets ?? []).map((d) => (d === 'Bezmięsne (Wege)' ? 'Wegetariańskie' : d))
+    )
+  );
+
 const inputClass = (hasError = false) =>
   `w-full px-3 py-2 rounded-xl bg-slate-950 border text-sm text-white focus:outline-none transition ${
     hasError ? 'border-rose-500/70 focus:border-rose-400' : 'border-slate-800 focus:border-emerald-500'
@@ -100,12 +115,15 @@ export default function RecipeFormModal({ initial, onClose, onSaved }: Props) {
   const [kalorycznosc, setKalorycznosc] = useState(
     initial?.kalorycznosc != null ? String(initial.kalorycznosc) : ''
   );
+  const [kuchnia, setKuchnia] = useState<string>(() => normalizeInitialCuisine(initial?.kuchnia));
   const [description, setDescription] = useState(initialText.opis_krotki);
   const [steps, setSteps] = useState<string[]>(
     initialText.kroki.length > 0 ? initialText.kroki : ['']
   );
   const [selectedEquipment, setSelectedEquipment] = useState<number[]>(initial?.sprzet ?? []);
-  const [selectedDiets, setSelectedDiets] = useState<string[]>(initial?.diety ?? []);
+  const [selectedDiets, setSelectedDiets] = useState<string[]>(() =>
+    normalizeInitialDiets(initial?.diety)
+  );
   const [selectedAllergens, setSelectedAllergens] = useState<string[]>(initial?.alergeny ?? []);
   const [rows, setRows] = useState<IngredientRow[]>([newRow()]);
 
@@ -240,6 +258,7 @@ export default function RecipeFormModal({ initial, onClose, onSaved }: Props) {
     kalorycznosc: kalorycznosc.trim() === '' ? 0 : toInt(kalorycznosc),
     porcja: toInt(porcja),
     opis: joinRecipeText(description, steps),
+    kuchnia: kuchnia || null,
     sprzet: selectedEquipment,
     sprzet_alternatywny: initial?.sprzet_alternatywny ?? [],
     diety: selectedDiets,
@@ -562,6 +581,33 @@ export default function RecipeFormModal({ initial, onClose, onSaved }: Props) {
                   })}
                 </div>
               )}
+            </fieldset>
+
+            {/* Kuchnia świata */}
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-medium text-slate-400">
+                Kuchnia świata (opcjonalnie)
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {AVAILABLE_CUISINES.map((cuisine) => {
+                  const active = kuchnia === cuisine;
+                  return (
+                    <button
+                      key={cuisine}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setKuchnia((prev) => (prev === cuisine ? '' : cuisine))}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {cuisine}
+                    </button>
+                  );
+                })}
+              </div>
             </fieldset>
 
             {/* Diety i alergeny */}

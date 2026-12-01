@@ -1,12 +1,41 @@
 const recipeService = require('../services/recipeService');
 const { parseId } = require('../utils/http');
 
+const parseList = (value) => {
+    if (!value) return [];
+    const items = Array.isArray(value) ? value : String(value).split(',');
+    return items
+        .map((item) => String(item).trim().toLowerCase())
+        .filter(Boolean);
+};
+
+const parseCuisines = (value) => (
+    parseList(value).map((item) => item.replace(/^kuchnia\s+/, ''))
+);
+
+const parsePositiveNumber = (value) => {
+    if (value === undefined || value === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+const parseRecipeFilters = (query) => ({
+    tylkoUlubione: query.ulubione === 'true',
+    diety: parseList(query.diety),
+    kuchnie: parseCuisines(query.kuchnia ?? query.kuchnie),
+    wykluczAlergeny: parseList(query.wykluczAlergeny ?? query.alergeny),
+    trudnosc: parseList(query.trudnosc),
+    maxCzas: parsePositiveNumber(query.maxCzas),
+    maxKalorie: parsePositiveNumber(query.maxKalorie),
+    szukaj: typeof query.szukaj === 'string' ? query.szukaj.trim() : ''
+});
+
 const getAll = async (req, res) => {
-    res.status(200).json(await recipeService.getAll({ tylkoUlubione: req.query.ulubione === 'true' }));
+    res.status(200).json(await recipeService.getAll(parseRecipeFilters(req.query)));
 };
 
 const getMatching = async (req, res) => {
-    res.status(200).json(await recipeService.getMatching());
+    res.status(200).json(await recipeService.getMatching(parseRecipeFilters(req.query)));
 };
 
 const getById = async (req, res) => {

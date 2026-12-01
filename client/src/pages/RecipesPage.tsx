@@ -5,6 +5,7 @@ import {
   Plus,
   Search,
   Filter,
+  Globe,
   Clock,
   Flame,
   Users,
@@ -18,7 +19,8 @@ import {
   RefreshCw,
   WifiOff,
   ChefHat,
-  Minus
+  Minus,
+  RotateCcw
 } from 'lucide-react';
 
 // ==========================================
@@ -26,11 +28,16 @@ import {
 // ==========================================
 import { apiFetch, ApiError } from '../api';
 import RecipeFormModal from '../components/RecipeFormModal';
-import { AVAILABLE_ALLERGENS, AVAILABLE_DIETS } from '../constants';
+import { AVAILABLE_ALLERGENS, AVAILABLE_CUISINES, AVAILABLE_DIETS } from '../constants';
 import { toPrzepis, type Przepis as Recipe, type PrzepisApi } from '../model';
 
+// Gluten i Laktoza są obsługiwane przez przyciski „Bez glutenu” i „Bez laktozy” w dietach
+const FILTER_ALLERGENS = AVAILABLE_ALLERGENS.filter(
+  (allergen) => allergen !== 'Gluten' && allergen !== 'Laktoza'
+);
+
 export default function RecipesPage() {
-  // Stany danych pobieranych z bazy danych (MySQL / PostgreSQL)
+  // Stany danych pobieranych z bazy danych (PostgreSQL)
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [dbConnected, setDbConnected] = useState<boolean>(false);
@@ -40,6 +47,7 @@ export default function RecipesPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [matchFilter, setMatchFilter] = useState<'all' | '100' | '75'>('all');
   const [selectedDiets, setSelectedDiets] = useState<string[]>([]);
+  const [selectedCuisines, setSelectedCuisines] = useState<string[]>([]);
   const [excludedAllergens, setExcludedAllergens] = useState<string[]>([]);
   const [onlyReadyEquipment, setOnlyReadyEquipment] = useState<boolean>(false);
 
@@ -53,13 +61,36 @@ export default function RecipesPage() {
   const [formInitial, setFormInitial] = useState<Recipe | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Pobieranie przepisów z backendu Node.js
+  // Powiązanie „Bez glutenu” / „Bez laktozy” z wykluczaniem odpowiednich alergenów
+  const effectiveExcludedAllergens = useMemo(() => {
+    return Array.from(
+      new Set([
+        ...excludedAllergens,
+        ...(selectedDiets.includes('Bez glutenu') ? ['Gluten'] : []),
+        ...(selectedDiets.includes('Bez laktozy') ? ['Laktoza'] : [])
+      ])
+    );
+  }, [excludedAllergens, selectedDiets]);
+
+  // Pobieranie przepisów z backendu Node.js z aktywnymi filtrami preferencji
   const loadRecipes = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
-      const data = await apiFetch<PrzepisApi[]>('/przepisy');
+      const params = new URLSearchParams();
+      if (selectedDiets.length > 0) {
+        params.set('diety', selectedDiets.join(','));
+      }
+      if (selectedCuisines.length > 0) {
+        params.set('kuchnia', selectedCuisines.join(','));
+      }
+      if (effectiveExcludedAllergens.length > 0) {
+        params.set('wykluczAlergeny', effectiveExcludedAllergens.join(','));
+      }
+
+      const query = params.toString();
+      const data = await apiFetch<PrzepisApi[]>(query ? `/przepisy?${query}` : '/przepisy');
       setRecipes(data.map(toPrzepis));
       setDbConnected(true);
     } catch (err: unknown) {
@@ -71,18 +102,20 @@ export default function RecipesPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [selectedDiets, selectedCuisines, effectiveExcludedAllergens]);
 
   useEffect(() => {
     loadRecipes();
+  }, [loadRecipes]);
 
-    // Obsługa parametru URL ?akcja=nowy (np. po kliknięciu z HomePage)
+  // Obsługa parametru URL ?akcja=nowy jednorazowo przy wejściu na stronę
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('akcja') === 'nowy') {
       setFormInitial(null);
       setIsFormOpen(true);
     }
-  }, [loadRecipes]);
+  }, []);
 
   // Adres /przepisy/:id otwiera szczegóły przepisu raz, po wczytaniu listy
   const { id: routeRecipeId } = useParams();
@@ -183,8 +216,12 @@ export default function RecipesPage() {
     setIsFormOpen(true);
   };
 
-  // Pomocnicze funkcje przełączania filtrów
-  const toggleArrayItem = (list: string[], item: string, setter: React.Dispatch<React.SetStateAction<string[]>>) => {
+  // Pomocnicza funkcja przełączania filtrów
+  const toggleArrayItem = (
+    list: string[],
+    item: string,
+    setter: React.Dispatch<React.SetStateAction<string[]>>
+  ) => {
     if (list.includes(item)) {
       setter(list.filter((i) => i !== item));
     } else {
@@ -192,46 +229,82 @@ export default function RecipesPage() {
     }
   };
 
-  // Filtrowanie przepisów w oparciu o stan spiżarni, sprzęt i wymagania użytkownika
+  const resetAllFilters = () => {
+    setSearchQuery('');
+    setMatchFilter('all');
+    setSelectedDiets([]);
+    setSelectedCuisines([]);
+    setExcludedAllergens([]);
+    setOnlyReadyEquipment(false);
+  };
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    matchFilter !== 'all' ||
+    selectedDiets.length > 0 ||
+    selectedCuisines.length > 0 ||
+    excludedAllergens.length > 0 ||
+    onlyReadyEquipment;
+
+  // Lokalne zawężanie wyników (szukajka, pokrycie spiżarni, sprzęt + zabezpieczenie po stronie UI)
   const filteredRecipes = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
     return recipes.filter((recipe) => {
-      // Wyszukiwanie po nazwie
-      if (
-        searchQuery.trim() &&
-        !recipe.nazwa.toLowerCase().includes(searchQuery.toLowerCase())
-      ) {
-        return false;
+      if (query) {
+        const inTitle = recipe.nazwa.toLowerCase().includes(query);
+        const inIngredients = (recipe.skladniki || []).some((s) =>
+          s.nazwa.toLowerCase().includes(query)
+        );
+        if (!inTitle && !inIngredients) return false;
       }
 
-      // Filtr dostępności składników (100% lub braki do 25%)
       const missing = recipe.procent_brakow ?? 0;
       if (matchFilter === '100' && missing !== 0) return false;
       if (matchFilter === '75' && (missing === 0 || missing > 25)) return false;
 
-      // Filtr dostępności sprawnego wyposażenia kuchni
       if (onlyReadyEquipment && recipe.sprzet_gotowy === false) {
         return false;
       }
 
-      // Filtr wybranych diet (np. Bezmięsne, Bez glutenu)
       if (selectedDiets.length > 0) {
-        const tags = recipe.diety || [];
-        const hasAllSelectedDiets = selectedDiets.every((d) => tags.includes(d));
+        const tags = (recipe.diety || []).map((t) => t.toLowerCase());
+        const hasAllSelectedDiets = selectedDiets.every((d) =>
+          tags.includes(d.toLowerCase())
+        );
         if (!hasAllSelectedDiets) return false;
       }
 
-      // Wykluczanie alergenów podanych przez użytkownika
-      if (excludedAllergens.length > 0) {
-        const recipeAllergens = recipe.alergeny || [];
-        const containsForbiddenAllergen = excludedAllergens.some((a) =>
-          recipeAllergens.includes(a)
+      if (selectedCuisines.length > 0) {
+        const recipeCuisine = (recipe.kuchnia || '')
+          .trim()
+          .toLowerCase()
+          .replace(/^kuchnia\s+/, '');
+        const matchesCuisine = selectedCuisines.some(
+          (c) => c.toLowerCase() === recipeCuisine
+        );
+        if (!matchesCuisine) return false;
+      }
+
+      if (effectiveExcludedAllergens.length > 0) {
+        const recipeAllergens = (recipe.alergeny || []).map((a) => a.toLowerCase());
+        const containsForbiddenAllergen = effectiveExcludedAllergens.some((a) =>
+          recipeAllergens.includes(a.toLowerCase())
         );
         if (containsForbiddenAllergen) return false;
       }
 
       return true;
     });
-  }, [recipes, searchQuery, matchFilter, onlyReadyEquipment, selectedDiets, excludedAllergens]);
+  }, [
+    recipes,
+    searchQuery,
+    matchFilter,
+    onlyReadyEquipment,
+    selectedDiets,
+    selectedCuisines,
+    effectiveExcludedAllergens
+  ]);
 
   return (
     <main className="p-8 space-y-8">
@@ -243,7 +316,7 @@ export default function RecipesPage() {
             Przepisy kulinarne
           </h2>
           <p className="text-sm text-slate-400 mt-1">
-            Wyszukuj potrawy dopasowane do Twojej spiżarni i wyposażenia, filtruj diety oraz skaluj porcje.
+            Wyszukuj potrawy dopasowane do Twojej spiżarni i wyposażenia, filtruj diety, kuchnie świata oraz skaluj porcje.
           </p>
         </div>
 
@@ -267,7 +340,10 @@ export default function RecipesPage() {
       </header>
 
       {notice && (
-        <div role="status" className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-300 flex items-center gap-2">
+        <div
+          role="status"
+          className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-300 flex items-center gap-2"
+        >
           <CheckCircle2 className="w-4 h-4" />
           {notice}
         </div>
@@ -304,7 +380,7 @@ export default function RecipesPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Szukaj przepisu po nazwie..."
+              placeholder="Szukaj przepisu po nazwie lub składniku..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -312,6 +388,7 @@ export default function RecipesPage() {
           {/* Filtr pokrycia składników ze spiżarni */}
           <div className="flex rounded-xl bg-slate-950 p-1 border border-slate-800 text-xs shrink-0">
             <button
+              type="button"
               onClick={() => setMatchFilter('all')}
               className={`px-3.5 py-2 rounded-lg font-medium transition ${
                 matchFilter === 'all'
@@ -322,6 +399,7 @@ export default function RecipesPage() {
               Wszystkie
             </button>
             <button
+              type="button"
               onClick={() => setMatchFilter('100')}
               className={`px-3.5 py-2 rounded-lg font-medium transition ${
                 matchFilter === '100'
@@ -332,6 +410,7 @@ export default function RecipesPage() {
               Posiadam 100% składników
             </button>
             <button
+              type="button"
               onClick={() => setMatchFilter('75')}
               className={`px-3.5 py-2 rounded-lg font-medium transition ${
                 matchFilter === '75'
@@ -344,7 +423,7 @@ export default function RecipesPage() {
           </div>
 
           {/* Filtr sprawnego sprzętu kuchennego */}
-          <label className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer shrink-0">
+          <label className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer shrink-0 select-none">
             <input
               type="checkbox"
               checked={onlyReadyEquipment}
@@ -356,7 +435,7 @@ export default function RecipesPage() {
           </label>
         </div>
 
-        {/* Filtry dietetyczne oraz wykluczanie alergenów */}
+        {/* Filtry dietetyczne oraz wykluczanie pozostałych alergenów */}
         <div className="pt-4 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <span className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
@@ -368,6 +447,7 @@ export default function RecipesPage() {
                 const active = selectedDiets.includes(diet);
                 return (
                   <button
+                    type="button"
                     key={diet}
                     onClick={() => toggleArrayItem(selectedDiets, diet, setSelectedDiets)}
                     className={`px-3 py-1 rounded-lg text-xs font-medium border transition ${
@@ -384,15 +464,28 @@ export default function RecipesPage() {
           </div>
 
           <div className="space-y-2">
-            <span className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-              Wyklucz alergeny:
-            </span>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                Wyklucz inne alergeny:
+              </span>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="text-xs text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Wyczyść filtry
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
-              {AVAILABLE_ALLERGENS.map((allergen) => {
+              {FILTER_ALLERGENS.map((allergen) => {
                 const excluded = excludedAllergens.includes(allergen);
                 return (
                   <button
+                    type="button"
                     key={allergen}
                     onClick={() =>
                       toggleArrayItem(excludedAllergens, allergen, setExcludedAllergens)
@@ -408,6 +501,35 @@ export default function RecipesPage() {
                 );
               })}
             </div>
+          </div>
+        </div>
+
+        {/* Filtr kuchni świata */}
+        <div className="pt-4 border-t border-slate-800/80 space-y-2">
+          <span className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+            <Globe className="w-3.5 h-3.5 text-sky-400" />
+            Kuchnia świata:
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {AVAILABLE_CUISINES.map((cuisine) => {
+              const active = selectedCuisines.includes(cuisine);
+              return (
+                <button
+                  type="button"
+                  key={cuisine}
+                  onClick={() =>
+                    toggleArrayItem(selectedCuisines, cuisine, setSelectedCuisines)
+                  }
+                  className={`px-3 py-1 rounded-lg text-xs font-medium border transition ${
+                    active
+                      ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {cuisine}
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -426,8 +548,19 @@ export default function RecipesPage() {
                 : 'Po uruchomieniu serwera Node.js i bazy danych zobaczysz tutaj listę przepisów dopasowanych do Twojej spiżarni.'}
             </p>
           </div>
-          <div className="pt-2">
+          <div className="pt-2 flex items-center justify-center gap-3">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Wyczyść filtry
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => openFormModal()}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition"
             >
@@ -509,10 +642,16 @@ export default function RecipesPage() {
                     )}
                   </div>
 
-                  {/* Tagi dietetyczne */}
-                  {recipe.diety && recipe.diety.length > 0 && (
+                  {/* Tagi kuchni i preferencji dietetycznych */}
+                  {(recipe.kuchnia || (recipe.diety && recipe.diety.length > 0)) && (
                     <div className="flex flex-wrap gap-1.5">
-                      {recipe.diety.map((tag, idx) => (
+                      {recipe.kuchnia && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 inline-flex items-center gap-1">
+                          <Globe className="w-2.5 h-2.5" />
+                          {recipe.kuchnia}
+                        </span>
+                      )}
+                      {recipe.diety?.map((tag, idx) => (
                         <span
                           key={idx}
                           className="text-[10px] px-2 py-0.5 rounded-md bg-slate-950 text-slate-300 border border-slate-800"
@@ -575,7 +714,14 @@ export default function RecipesPage() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-6">
             <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <h3 className="text-xl font-bold text-white">{activeRecipe.nazwa}</h3>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-xl font-bold text-white">{activeRecipe.nazwa}</h3>
+                  {activeRecipe.kuchnia && (
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                      Kuchnia {activeRecipe.kuchnia.toLowerCase()}
+                    </span>
+                  )}
+                </div>
                 {activeRecipe.opis_krotki && (
                   <p className="text-sm text-slate-400 mt-1">{activeRecipe.opis_krotki}</p>
                 )}
