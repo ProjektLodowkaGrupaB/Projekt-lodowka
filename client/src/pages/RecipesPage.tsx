@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useParams } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Utensils,
   Plus,
@@ -18,7 +18,8 @@ import {
   RefreshCw,
   WifiOff,
   ChefHat,
-  Minus
+  Minus,
+  Eye
 } from 'lucide-react';
 
 // ==========================================
@@ -37,9 +38,7 @@ const byMatch = (a: Recipe, b: Recipe) =>
   (a.procent_brakow ?? 0) - (b.procent_brakow ?? 0) || a.nazwa.localeCompare(b.nazwa, 'pl');
 
 export default function RecipesPage() {
-  // Adres /przepisy/:id otwiera szczegóły dowolnego przepisu, więc startuje z pełną listą
-  const { id: routeRecipeId } = useParams();
-  const [view, setView] = useState<RecipeView>(routeRecipeId ? 'wszystkie' : 'dopasowane');
+  const [view, setView] = useState<RecipeView>('dopasowane');
 
   // Stany danych pobieranych z bazy danych (MySQL / PostgreSQL)
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -97,20 +96,6 @@ export default function RecipesPage() {
       setIsFormOpen(true);
     }
   }, []);
-
-  // Adres /przepisy/:id otwiera szczegóły przepisu raz, po wczytaniu listy
-  const openedRouteId = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!routeRecipeId || openedRouteId.current === routeRecipeId) return;
-
-    const recipe = recipes.find((item) => String(item.id) === routeRecipeId);
-    if (recipe) {
-      openedRouteId.current = routeRecipeId;
-      setActiveRecipe(recipe);
-      setScaledServings(recipe.porcja || 2);
-    }
-  }, [routeRecipeId, recipes]);
 
   // Komunikat o powodzeniu znika po kilku sekundach
   useEffect(() => {
@@ -621,6 +606,14 @@ export default function RecipesPage() {
                     {recipe.kalorycznosc ? `${recipe.kalorycznosc} kcal` : '— kcal'}
                   </span>
                 </div>
+                <Link
+                  to={`/przepisy/${recipe.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+                >
+                  <Eye className="w-4 h-4" />
+                  Pokaż szczegóły
+                </Link>
               </div>
             );
           })}

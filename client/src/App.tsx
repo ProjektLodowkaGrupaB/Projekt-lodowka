@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import HomePage from './pages/HomePage';
 import PantryPage from './pages/PantryPage';
 import RecipesPage from './pages/RecipesPage';
+import RecipeDetailsPage from './pages/RecipeDetailsPage';
 import FavoritesPage from './pages/FavoritesPage';
 import EquipmentPage from './pages/EquipmentPage';
 import ComingSoonPage from './pages/ComingSoonPage';
@@ -17,7 +18,7 @@ function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/spizarnia" element={<PantryPage />} />
             <Route path="/przepisy" element={<RecipesPage />} />
-            <Route path="/przepisy/:id" element={<RecipesPage />} />
+            <Route path="/przepisy/:id" element={<RecipeDetailsPage />} />
             <Route path="/ulubione" element={<FavoritesPage />} />
             <Route path="/wyposazenie" element={<EquipmentPage />} />
             <Route
