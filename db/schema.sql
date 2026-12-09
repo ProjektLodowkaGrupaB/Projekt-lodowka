@@ -44,6 +44,32 @@ CREATE TABLE spizarnia (
     kalorie integer
 );
 
+CREATE OR REPLACE FUNCTION public.sync_quantity_on_unit_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    old_unit text := lower(trim(old.unit_meas::text));
+    new_unit text := lower(trim(new.unit_meas::text));
+BEGIN
+    IF tg_op = 'UPDATE' AND old_unit IS DISTINCT FROM new_unit AND new.qty IS NOT NULL THEN
+        IF (old_unit = 'g' AND new_unit = 'kg') OR (old_unit = 'ml' AND new_unit = 'l') THEN
+            new.qty := new.qty / 1000.0;
+        ELSIF (old_unit = 'kg' AND new_unit = 'g') OR (old_unit = 'l' AND new_unit = 'ml') THEN
+            new.qty := new.qty * 1000.0;
+        END IF;
+    END IF;
+
+    RETURN new;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_quantity_on_unit_change ON spizarnia;
+CREATE TRIGGER trg_sync_quantity_on_unit_change
+BEFORE UPDATE OF unit_meas ON spizarnia
+FOR EACH ROW
+EXECUTE FUNCTION public.sync_quantity_on_unit_change();
+
 CREATE TABLE przepis_skladniki (
     id SERIAL PRIMARY KEY,
     przepis_id integer REFERENCES przepisy(id) ON DELETE CASCADE,
