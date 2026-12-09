@@ -76,6 +76,8 @@ erDiagram
 
 `przepisy.sprzet` i `przepisy.sprzet_alternatywny` to tablice identyfikatorów bez klucza obcego, dlatego na diagramie relacja jest przerywana. Usuwanie sprzętu czyści te tablice w API. Zamianę na tabelę łączącą opisuje SCRUM-82.
 
+Zmiana jednostki w `spizarnia.unit_meas` automatycznie przelicza `qty` między `g`/`kg` i `ml`/`l`. Funkcja wyzwalająca używa nazw kolumn zgodnych ze schematem `spizarnia`.
+
 ## Typy
 
 | Typ | Wartości |
